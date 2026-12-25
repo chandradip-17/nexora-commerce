@@ -1,0 +1,159 @@
+/* Hallmark · pre-emit critique: P4 H5 E4 S4 R4 V4 · weakest: P, the hero now rearranges real products by intent instead of showing one static shot */
+@import "tailwindcss";
+@import "@fontsource-variable/funnel-display/wght.css";
+@import "@fontsource-variable/hanken-grotesk/wght.css";
+
+/*
+ * NEXORA design system
+ * Obsidian does the talking. Violet is reserved for intelligence: anything the
+ * assistant touched, chose or can do. Plates give each product its own light.
+ */
+@theme {
+  --color-*: initial;
+  --color-ink: #101114;
+  --color-ink-2: #1b1c21;
+  --color-ink-3: #2a2c33;
+  --color-paper: #f8f6f1;
+  --color-surface: #fffefb;
+  --color-violet: #7957ff;
+  --color-violet-deep: #5633dd;
+  --color-lavender: #e8e1ff;
+  --color-lavender-2: #d5c9ff;
+  --color-gray: #737680;
+  --color-muted: #5b5e68;
+  --color-muted-dark: #a6a8b1;
+  --color-rule: #e2ded4;
+  --color-rule-strong: #c9c4b7;
+  --color-rule-dark: #34363e;
+  --color-danger: #b3261e;
+  --color-success: #1d6b46;
+
+  --color-plate-ivory: #efebe1;
+  --color-plate-lavender: #e8e1ff;
+  --color-plate-mist: #e5e8ec;
+  --color-plate-sand: #f0e4d4;
+  --color-plate-blush: #f4e2de;
+  --color-plate-sage: #dfe7da;
+
+  --font-display: "Funnel Display Variable", system-ui, sans-serif;
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+
+  --text-hero: clamp(3.4rem, 11.2vw, 10.75rem);
+  --text-hero--line-height: 0.86;
+  --text-hero--letter-spacing: -0.055em;
+  --text-section: clamp(2.35rem, 5.2vw, 4.75rem);
+  --text-section--line-height: 0.98;
+  --text-section--letter-spacing: -0.04em;
+  --text-page: clamp(2.5rem, 6vw, 5.5rem);
+  --text-page--line-height: 0.95;
+  --text-page--letter-spacing: -0.045em;
+  --text-title: clamp(1.5rem, 2.2vw, 2rem);
+  --text-title--line-height: 1.1;
+  --text-title--letter-spacing: -0.025em;
+
+  --radius-card: 1.375rem;
+  --radius-inner: 0.875rem;
+  --radius-field: 0.75rem;
+
+  --shadow-float: 0 1px 2px rgb(16 17 20 / 0.06), 0 18px 48px -12px rgb(16 17 20 / 0.22);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-dots: dots 1.1s var(--ease-in-out) infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-page: page-in 0.5s var(--ease-out);
+  --animate-float: float 9s var(--ease-in-out) infinite alternate;
+
+  @keyframes dots {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-4px); opacity: 1; }
+  }
+  @keyframes shimmer {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+  @keyframes page-in {
+    from { transform: translateY(10px); opacity: 0.4; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes float {
+    from { transform: translateY(-1.2%); }
+    to { transform: translateY(1.2%); }
+  }
+}
+
+@layer base {
+  html {
+    overflow-x: clip;
+    scroll-padding-top: 6rem;
+    -webkit-text-size-adjust: 100%;
+    font-synthesis: none;
+  }
+  body {
+    overflow-x: clip;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+  p { text-wrap: pretty; }
+  button, [role="button"], select, summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: var(--color-violet); color: var(--color-surface); }
+  :focus-visible {
+    outline: 2px solid var(--color-violet);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  input, textarea, select { font-size: 1rem; }
+  summary::-webkit-details-marker { display: none; }
+}
+
+@utility wrap {
+  width: 100%;
+  max-width: 90rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 3.5rem);
+}
+
+@utility section-gap {
+  padding-block: clamp(4.5rem, 9vw, 9rem);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@utility field {
+  width: 100%;
+  min-height: 3rem;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-field);
+  background: var(--color-surface);
+  padding: 0.7rem 0.9rem;
+  color: var(--color-ink);
+  &::placeholder { color: var(--color-gray); }
+  &:hover { border-color: var(--color-gray); }
+  &:focus-visible { outline-offset: 0; border-radius: var(--radius-field); }
+  &[aria-invalid="true"] { border-color: var(--color-danger); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
