@@ -3,7 +3,7 @@
 import { MotionConfig } from "framer-motion";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { startSupabaseSync, syncFromSupabase } from "@/lib/auth";
+import { refreshAccount, startAccountSync } from "@/lib/auth";
 import { useStore } from "@/lib/store";
 import { AssistantPanel } from "./assistant";
 import { CartDrawer } from "./cart-drawer";
@@ -19,9 +19,9 @@ export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => {
     void Promise.resolve(useStore.persist.rehydrate()).then(() => {
       useStore.setState({ hydrated: true });
-      void syncFromSupabase();
+      void refreshAccount();
     });
-    return startSupabaseSync();
+    return startAccountSync();
   }, []);
 
   useEffect(() => {

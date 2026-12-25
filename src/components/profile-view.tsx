@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { signOut } from "@/lib/auth";
+import { AccountSettings } from "./account-settings";
 import { getProduct } from "@/lib/catalog";
 import { formatDate, formatPrice } from "@/lib/format";
 import { recommend } from "@/lib/recommend";
@@ -16,7 +17,7 @@ const interests: Record<Interest, string> = { work: "Work", music: "Music", trav
 const budgets = [0, 1500, 3000, 5000, 10000, 20000];
 
 export function ProfileView() {
-  const { hydrated, user, preferences: p, setPreferences, viewed, wishlist, cart, orders } = useStore();
+  const { hydrated, user, preferences: p, setPreferences, viewed, wishlist, cart, orders, toast } = useStore();
   const picks = useMemo(() => recommend({ preferences: p, viewed, wishlist, cart: cart.map((l) => l.productId) }, 8), [p, viewed, wishlist, cart]);
   if (!hydrated) return <div className="wrap py-16"><Skeleton className="h-16 w-72" /><Skeleton className="mt-10 h-96" /></div>;
   const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -25,7 +26,7 @@ export function ProfileView() {
   return (
     <>
       <PageHeader title={user ? `Hello, ${user.name.split(" ")[0]}` : "Your taste, saved"} text={user ? (user.source === "local" ? "You are using a demo account kept in this browser." : user.email) : "Tell NEXORA what you like and the whole store rearranges around it. No account needed."}>
-        {user ? <Button variant="outline" onClick={() => void signOut()}>Sign out</Button> : <LinkButton href="/register" variant="outline">Create an account</LinkButton>}
+        {user ? <Button variant="outline" onClick={async () => { const result = await signOut(); toast(result.ok ? "You are signed out" : result.error); }}>Sign out</Button> : <LinkButton href="/register" variant="outline">Create an account</LinkButton>}
       </PageHeader>
       <div className="wrap grid gap-14 pb-20 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-20">
         <div className="space-y-10">
@@ -41,6 +42,7 @@ export function ProfileView() {
         </nav>
       </div>
       <section className="wrap pb-24" aria-labelledby="picks"><h2 id="picks" className="mb-10 text-section md:mb-14">{any ? "Picked for that" : "A place to start"}</h2><ProductGrid>{picks.map((r) => <ProductCard key={r.productId} product={getProduct(r.productId)!} reason={r.reason} />)}</ProductGrid></section>
+      {user?.source === "account" && <AccountSettings />}
     </>
   );
 }

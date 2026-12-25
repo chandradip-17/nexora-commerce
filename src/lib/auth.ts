@@ -1,14 +1,13 @@
 "use client";
 
-import { getSupabase, supabaseConfigured } from "./supabase/client.ts";
-import { useStore, type User } from "./store.ts";
-import type { Order } from "./types.ts";
+import { mergeOrders, mergeState, type Account, type SavedState } from "./account.ts";
+import { useStore } from "./store.ts";
 
 /**
- * Two providers behind one interface.
- * Supabase: real accounts. Local: a convenience for demos that keeps a profile
- * in this browser. The local one is not secure authentication and the
- * interface says so wherever it is used.
+ * Two kinds of account behind one interface.
+ * Database: real accounts on the server, used when DATABASE_URL is set.
+ * Local: a convenience for demos that keeps a profile in this browser. It is
+ * not secure sign-in, and the interface says so wherever it is used.
  */
 const LOCAL_KEY = "nexora-local-accounts";
 
@@ -31,17 +30,150 @@ async function derive(password: string, salt: string) {
   return toHex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 120_000 }, key, 256));
 }
 
-export type AuthResult = { ok: true; notice?: string } | { ok: false; error: string };
+export type AuthResult = { ok: true } | { ok: false; error: string; fields?: Record<string, string> };
+
+const OFFLINE = "We could not reach the server. Check your connection and try again.";
+const store = useStore.getState;
+const isAccount = () => store().user?.source === "account";
+const slices = (s = store()): SavedState => ({ cart: s.cart, code: s.code, wishlist: s.wishlist, preferences: s.preferences });
+
+/** Rises whenever the session or saved data changes, so late answers can be ignored. */
+let version = 0;
+let applying = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let saving: Promise<void> = Promise.resolve();
+let lastCheck = 0;
+
+/** Changes the store without treating the change as something the shopper did. */
+function apply(change: () => void) {
+  applying = true;
+  try { change(); } finally { applying = false; }
+}
+
+async function call(path: string, method: string, body?: unknown): Promise<{ status: number; data: Account & { error?: string; fields?: Record<string, string> } }> {
+  const res = await fetch(`/api/account${path}`, { method, cache: "no-store", headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) });
+  return { status: res.status, data: await res.json() };
+}
+
+/** Joins what this browser holds with a freshly signed-in account. */
+function enter(account: Account) {
+  version++;
+  apply(() => useStore.setState({
+    ...mergeState(slices(), account.state),
+    user: { ...account.user!, source: "account" },
+    // Anything the account does not have was placed before it existed, so keep it here.
+    orders: mergeOrders(store().orders.map((o) => ({ ...o, deviceOnly: true as const })), account.orders ?? []),
+    accounts: "database",
+    unsaved: true,
+  }));
+  void save();
+}
+
+/** Removes one person's things from the browser once they are signed out. */
+function forget() {
+  version++;
+  clearTimeout(timer);
+  apply(() => store().forgetShopper());
+}
+
+/** Brings the browser in line with the server. Safe to call at any time. */
+export async function refreshAccount() {
+  const started = version;
+  lastCheck = Date.now();
+  const answer = await call("", "GET").catch(() => null);
+  if (!answer || typeof answer.data.configured !== "boolean") return;
+  const { status, data } = answer;
+  store().set({ accounts: data.configured ? "database" : "local" });
+  if (status !== 200 || started !== version) return;
+
+  const { user, unsaved } = store();
+  if (!data.user) {
+    if (user?.source === "account") {
+      forget();
+      if (data.configured) store().toast("You have been signed out. Sign in to see your saved things.");
+    } else if (data.configured && user) store().setUser(null);
+    return;
+  }
+  if (user?.source === "account" && user.id === data.user.id) {
+    if (unsaved) {
+      apply(() => useStore.setState({ orders: mergeOrders(store().orders, data.orders ?? []) }));
+      return save();
+    }
+    apply(() => useStore.setState({ ...(data.state ? useStore.getState().known(data.state) : {}), user: { ...data.user!, source: "account" }, orders: mergeOrders(store().orders, data.orders ?? []) }));
+    return;
+  }
+  if (user?.source === "account") forget();
+  enter(data);
+}
+
+/** Sends the bag, wishlist and preferences to the account, one save at a time. */
+function save(): Promise<void> {
+  clearTimeout(timer);
+  saving = saving.then(async () => {
+    const { user, unsaved } = store();
+    if (user?.source !== "account" || !unsaved) return;
+    const sent = slices();
+    const res = await fetch("/api/account", { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: user.id, ...sent }) }).catch(() => null);
+    if (res?.ok) {
+      version++;
+      const now = slices();
+      const settled = (Object.keys(sent) as (keyof SavedState)[]).every((k) => now[k] === sent[k]);
+      if (settled && store().user?.id === user.id) store().set({ unsaved: false });
+    } else if (res?.status === 401 || res?.status === 409) {
+      store().set({ unsaved: false });
+      void refreshAccount();
+    }
+    // Anything else is a passing fault. The change stays marked and goes with the next save.
+  });
+  return saving;
+}
+
+/** Watches the store and keeps the account up to date. Returns a function that stops it. */
+export function startAccountSync() {
+  const stop = useStore.subscribe((s, prev) => {
+    if (applying || s.user?.source !== "account" || prev.user?.id !== s.user.id) return;
+    if (s.cart === prev.cart && s.code === prev.code && s.wishlist === prev.wishlist && s.preferences === prev.preferences) return;
+    s.set({ unsaved: true });
+    clearTimeout(timer);
+    timer = setTimeout(save, 700);
+  });
+  const leaving = () => { if (store().unsaved) void save(); };
+  const returning = () => {
+    if (document.visibilityState === "hidden") return leaving();
+    if (isAccount() && Date.now() - lastCheck > 20_000) void refreshAccount();
+  };
+  const online = () => { if (isAccount()) void refreshAccount(); };
+  window.addEventListener("pagehide", leaving);
+  document.addEventListener("visibilitychange", returning);
+  window.addEventListener("online", online);
+  return () => {
+    stop();
+    window.removeEventListener("pagehide", leaving);
+    document.removeEventListener("visibilitychange", returning);
+    window.removeEventListener("online", online);
+  };
+}
+
+async function mode() {
+  if (store().accounts === "unknown") await refreshAccount();
+  return store().accounts;
+}
+
+async function enterWith(path: string, body: unknown): Promise<AuthResult> {
+  try {
+    const { status, data } = await call(path, "POST", body);
+    if (status >= 400 || !data.user) return { ok: false, error: data.error ?? "That did not work. Try again.", fields: data.fields };
+    enter(data);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+}
 
 export async function signUp(name: string, email: string, password: string): Promise<AuthResult> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { name } } });
-    if (error) return { ok: false, error: error.message };
-    if (!data.session) return { ok: true, notice: "Check your inbox to confirm your email, then sign in." };
-    await syncFromSupabase();
-    return { ok: true };
-  }
+  const kind = await mode();
+  if (kind === "unknown") return { ok: false, error: OFFLINE };
+  if (kind === "database") return enterWith("/sign-up", { name, email, password });
   const accounts = readAccounts();
   if (accounts.some((a) => a.email === email)) return { ok: false, error: "This browser already has a demo account with that email. Sign in instead." };
   try {
@@ -56,13 +188,9 @@ export async function signUp(name: string, email: string, password: string): Pro
 }
 
 export async function signIn(email: string, password: string): Promise<AuthResult> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { ok: false, error: "That email and password do not match an account." };
-    await syncFromSupabase();
-    return { ok: true };
-  }
+  const kind = await mode();
+  if (kind === "unknown") return { ok: false, error: OFFLINE };
+  if (kind === "database") return enterWith("/sign-in", { email, password });
   try {
     const account = readAccounts().find((a) => a.email === email);
     if (!account || account.hash !== (await derive(password, account.salt))) return { ok: false, error: "That email and password do not match a demo account in this browser." };
@@ -73,51 +201,52 @@ export async function signIn(email: string, password: string): Promise<AuthResul
   }
 }
 
-export async function signOut() {
-  await getSupabase()?.auth.signOut();
-  useStore.getState().setUser(null);
-}
-
-/** Loads the account's saved data and merges in anything added while signed out. */
-export async function syncFromSupabase() {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) {
-    if (useStore.getState().user?.source === "supabase") useStore.getState().setUser(null);
-    return;
+export async function signOut(): Promise<AuthResult> {
+  if (!isAccount()) {
+    store().setUser(null);
+    return { ok: true };
   }
-  const user: User = { id: data.user.id, email: data.user.email ?? "", name: (data.user.user_metadata?.name as string) || data.user.email?.split("@")[0] || "Shopper", source: "supabase" };
-  const [saved, orders] = await Promise.all([
-    supabase.from("shopper_state").select("wishlist,cart,preferences").eq("user_id", user.id).maybeSingle(),
-    supabase.from("orders").select("payload").order("created_at", { ascending: false }).limit(50),
-  ]);
-  const s = useStore.getState();
-  const row = saved.data;
-  const hasPrefs = s.preferences.aesthetics.length + s.preferences.interests.length > 0;
-  s.set({
-    user,
-    wishlist: [...new Set([...s.wishlist, ...((row?.wishlist as string[]) ?? [])])],
-    cart: s.cart.length ? s.cart : ((row?.cart as typeof s.cart) ?? []),
-    preferences: hasPrefs || !row?.preferences ? s.preferences : { ...s.preferences, ...row.preferences },
-    orders: orders.data ? orders.data.map((o) => o.payload as Order) : s.orders,
-  });
+  await save();
+  try {
+    const { status } = await call("/sign-out", "POST");
+    if (status !== 200) return { ok: false, error: "We could not sign you out. Try again." };
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  forget();
+  return { ok: true };
 }
 
-/** Saves wishlist, bag and preferences to the account a moment after they change. */
-export function startSupabaseSync() {
-  const supabase = getSupabase();
-  if (!supabase || !supabaseConfigured) return () => {};
-  let timer: ReturnType<typeof setTimeout>;
-  return useStore.subscribe((s, prev) => {
-    if (s.user?.source !== "supabase" || !prev.user) return;
-    if (s.wishlist === prev.wishlist && s.cart === prev.cart && s.preferences === prev.preferences) return;
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const { user, wishlist, cart, preferences } = useStore.getState();
-      if (!user) return;
-      const { error } = await supabase.from("shopper_state").upsert({ user_id: user.id, wishlist, cart, preferences, updated_at: new Date().toISOString() });
-      if (error) console.warn("Could not save your changes to your account:", error.message);
-    }, 800);
-  });
+/** Puts the store back to its demo starting point. A signed-in account is left as it was. */
+export async function resetStore(): Promise<boolean> {
+  if (isAccount()) {
+    const result = await signOut();
+    if (!result.ok) {
+      store().toast(result.error);
+      return false;
+    }
+  } else if (store().accounts === "database") void call("/sign-out", "POST").catch(() => null);
+  version++;
+  apply(() => store().resetDemo());
+  return true;
+}
+
+export async function changePassword(current: string, password: string): Promise<AuthResult> {
+  try {
+    const { status, data } = await call("", "PATCH", { current, password });
+    return status === 200 ? { ok: true } : { ok: false, error: data.error ?? "That did not work. Try again.", fields: data.fields };
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+}
+
+export async function deleteAccount(current: string): Promise<AuthResult> {
+  try {
+    const { status, data } = await call("", "DELETE", { current });
+    if (status !== 200) return { ok: false, error: data.error ?? "That did not work. Try again.", fields: data.fields };
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  forget();
+  return { ok: true };
 }

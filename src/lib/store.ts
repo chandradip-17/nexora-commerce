@@ -5,14 +5,15 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { getProduct } from "./catalog.ts";
 import { checkDiscount, MAX_PER_LINE } from "./pricing.ts";
 import type { AssistantReply, AssistantState } from "./assistant/types.ts";
+import type { SavedState } from "./account.ts";
 import type { CartLine, Order, Preferences } from "./types.ts";
 
 export interface User {
   id: string;
   name: string;
   email: string;
-  /** local: this browser only. supabase: a real account. */
-  source: "local" | "supabase";
+  /** local: this browser only. account: signed in with the server. */
+  source: "local" | "account";
 }
 
 export interface ChatMessage {
@@ -36,11 +37,13 @@ interface Saved {
   orders: Order[];
   user: User | null;
   tour: number | null;
+  /** Changes the account has not received yet. */
+  unsaved: boolean;
 }
 
 const initial: Saved = {
   cart: [], code: null, wishlist: [], compare: [], viewed: [], searches: [],
-  preferences: emptyPreferences, orders: [], user: null, tour: null,
+  preferences: emptyPreferences, orders: [], user: null, tour: null, unsaved: false,
 };
 
 interface Toast {
@@ -51,6 +54,8 @@ interface Toast {
 
 interface Session {
   hydrated: boolean;
+  /** Which kind of account this server offers, once it has told us. */
+  accounts: "unknown" | "local" | "database";
   cartOpen: boolean;
   searchOpen: boolean;
   assistantOpen: boolean;
@@ -87,6 +92,9 @@ interface Actions {
   openSearch: (seed?: string) => void;
   set: (partial: Partial<Session & Saved>) => void;
   resetDemo: () => void;
+  /** Clears everything personal, for when someone signs out. */
+  forgetShopper: () => void;
+  known: (state: SavedState) => SavedState;
 }
 
 export type Store = Saved & Session & Actions;
@@ -96,6 +104,14 @@ const colorOf = (id: string, color?: string) => {
   return product?.colors.find((c) => c.image === color)?.image ?? product?.colors[0].image ?? "";
 };
 
+/** Drops anything the catalog no longer sells. */
+const knownState = (s: SavedState): SavedState => ({
+  cart: (s.cart ?? []).filter((l) => getProduct(l.productId)?.colors.some((c) => c.image === l.color)),
+  code: s.code ?? null,
+  wishlist: (s.wishlist ?? []).filter(getProduct),
+  preferences: { ...emptyPreferences, ...s.preferences },
+});
+
 let toastId = 0;
 
 export const useStore = create<Store>()(
@@ -103,6 +119,7 @@ export const useStore = create<Store>()(
     (set, get) => ({
       ...initial,
       hydrated: false,
+      accounts: "unknown",
       cartOpen: false,
       searchOpen: false,
       assistantOpen: false,
@@ -195,6 +212,8 @@ export const useStore = create<Store>()(
       openAssistant: (prompt) => set({ assistantOpen: true, searchOpen: false, cartOpen: false, quickView: null, assistantPrompt: prompt ?? null }),
       openSearch: (seed = "") => set({ searchOpen: true, searchSeed: seed, assistantOpen: false, cartOpen: false }),
       set: (partial) => set(partial),
+      known: knownState,
+      forgetShopper: () => set({ ...initial, tour: get().tour, chat: [], chatState: { lastIds: [] }, cartOpen: false, quickView: null }),
       resetDemo: () =>
         set({
           ...initial,
@@ -208,18 +227,11 @@ export const useStore = create<Store>()(
       version: 1,
       storage: createJSONStorage(() => window.localStorage),
       skipHydration: true,
-      partialize: ({ cart, code, wishlist, compare, viewed, searches, preferences, orders, user, tour }) => ({ cart, code, wishlist, compare, viewed, searches, preferences, orders, user, tour }),
+      partialize: ({ cart, code, wishlist, compare, viewed, searches, preferences, orders, user, tour, unsaved }) => ({ cart, code, wishlist, compare, viewed, searches, preferences, orders, user, tour, unsaved }),
       merge: (saved, current) => {
         const s = { ...current, ...(saved as Partial<Saved>) };
-        // Drop anything the catalog no longer sells.
-        const known = (ids: string[] = []) => ids.filter(getProduct);
-        return {
-          ...s,
-          cart: (s.cart ?? []).filter((l) => getProduct(l.productId)?.colors.some((c) => c.image === l.color)),
-          wishlist: known(s.wishlist), compare: known(s.compare), viewed: known(s.viewed),
-          preferences: { ...emptyPreferences, ...s.preferences },
-        };
-      },
+        return { ...s, ...knownState(s), compare: s.compare.filter(getProduct), viewed: s.viewed.filter(getProduct) };
+    },
     },
   ),
 );

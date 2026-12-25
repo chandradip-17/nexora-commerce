@@ -102,6 +102,8 @@ export interface Order {
   payment: PaymentMethod;
   shipping: ShippingDetails;
   demo: true;
+  /** Set when the database could not be reached and only this browser has the order. */
+  deviceOnly?: true;
 }
 
 export interface Recommendation {

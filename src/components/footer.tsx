@@ -24,7 +24,7 @@ export function Newsletter() {
       const res = await fetch("/api/newsletter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
       const data = await res.json();
       if (!res.ok) return setState({ status: "error", note: data.error });
-      setState({ status: "done", note: data.saved ? "You are on the list. One letter a month, no more." : "That address looks good. This demo store does not keep or send email, so nothing was saved." });
+      setState({ status: "done", note: data.saved ? "You are on the list. This demo store keeps your address but does not send email yet." : "That address looks good. This demo store does not keep or send email, so nothing was saved." });
       setEmail("");
     } catch {
       setState({ status: "error", note: "We could not reach the server. Check your connection and try again." });

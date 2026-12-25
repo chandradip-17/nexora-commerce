@@ -6,6 +6,7 @@ import { Check, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { tourSteps } from "@/lib/tour";
+import { resetStore } from "@/lib/auth";
 import { useStore } from "@/lib/store";
 import { Button, IconButton } from "./ui";
 
@@ -54,7 +55,7 @@ export function Tour() {
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             {finished ? (
-              <Button variant="paper" onClick={() => { useStore.getState().resetDemo(); router.push("/demo"); }}><Check className="size-4" />Reset the demo</Button>
+              <Button variant="paper" onClick={async () => { if (await resetStore()) router.push("/demo"); }}><Check className="size-4" />Reset the demo</Button>
             ) : (
               <>
                 {current.action && <Button variant="ai" onClick={() => current.action!.run(router)}>{current.action.label}</Button>}

@@ -59,6 +59,7 @@ export function OrderView({ id }: { id: string }) {
       <h1 className="mt-7 text-page">Thank you, {s.fullName.split(" ")[0]}.</h1>
       <p className="mt-5 max-w-xl text-lg">Your order <strong className="tabular-nums">{order.id}</strong> is confirmed and would arrive by <strong>{formatDate(order.estimatedDelivery)}</strong>.</p>
       <p className="mt-5 inline-block rounded-field bg-lavender px-4 py-3 text-violet-deep">This is a demo order. Nothing was charged and nothing will ship.</p>
+      {order.deviceOnly && <p className="mt-3 max-w-xl text-muted">We could not reach our records just now, so this order is kept in this browser only.</p>}
       <div className="mt-14 grid items-start gap-12 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-20">
         <ul className="border-t border-rule">
           {order.lines.map((l) => {

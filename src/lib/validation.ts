@@ -28,7 +28,25 @@ export const orderSchema = z.object({
   code: z.string().trim().max(20).optional(),
 });
 
-export const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(100);
+export const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(100, "Use 100 characters or fewer.");
+
+export const signUpSchema = z.object({ name: text(60).min(2, "Tell us what to call you."), email: emailSchema, password: passwordSchema });
+export const signInSchema = z.object({ email: emailSchema, password: z.string().min(1).max(100) });
+const currentPassword = z.string().min(1, "Enter your current password.").max(100);
+export const passwordChangeSchema = z.object({ current: currentPassword, password: passwordSchema });
+export const deleteAccountSchema = z.object({ current: currentPassword });
+
+export const savedStateSchema = z.object({
+  userId: z.uuid(),
+  cart: z.array(cartLineSchema).max(150),
+  code: z.string().max(20).nullable(),
+  wishlist: z.array(z.string().max(60).refine((id) => Boolean(getProduct(id)))).max(100),
+  preferences: z.object({
+    aesthetics: z.array(z.enum(["minimal", "warm", "bold", "classic", "technical", "natural"])).max(6),
+    interests: z.array(z.enum(["work", "music", "travel", "style", "home", "wellness"])).max(6),
+    budget: z.number().int().min(0).max(1_000_000),
+  }),
+});
 
 /** First message per field, ready for form display. */
 export function fieldErrors(error: z.ZodError): Record<string, string> {
